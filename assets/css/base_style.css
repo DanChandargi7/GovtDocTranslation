@@ -1,0 +1,19 @@
+@font-face {
+    font-family: 'OfficialFont';
+    src: url('../fonts/NotoSans-Regular.ttf');
+}
+
+.text-block {
+    position: absolute;
+    font-family: 'OfficialFont', sans-serif;
+    word-wrap: break-word;
+    /* Essential for your wrapping requirement */
+    line-height: 1.2;
+    overflow: hidden;
+    /* Prevents text from bleeding into other cells */
+}
+
+table {
+    border-collapse: collapse;
+    width: 100%;
+}

@@ -1,0 +1,6 @@
+pymupdf==1.23.5
+google-genai
+weasyprint
+beautifulsoup4
+python-dotenv
+pdf2image
