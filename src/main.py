@@ -1,5 +1,5 @@
 import os
-from deconstructor import Deconstructor
+from ocr_extractor import OCRExtractor
 from translator_local import LocalTranslator
 from font_mapper import FontSignatureMapper
 from wrapper import SmartWrapper
@@ -13,12 +13,12 @@ def generate_final_english_html(pdf_name):
 
     os.makedirs(os.path.dirname(output_html_path), exist_ok=True)
 
-    deconstructor = Deconstructor(input_path)
+    extractor = OCRExtractor(input_path)
     translator = LocalTranslator()
     wrapper = SmartWrapper(FONT_PATH)
 
-    print("Extracting Marathi layout...")
-    structure = deconstructor.extract_structure()
+    print("Extracting Marathi text via OCR...")
+    structure = extractor.extract_structure()
 
     # --- Font Signature Mapping (paper: Algorithm 1) ---
     print("Calibrating font signature mapping...")
@@ -55,35 +55,76 @@ def generate_final_english_html(pdf_name):
             if "lines" not in block:
                 continue
 
-            # First pass: translate all lines, compute font sizes
-            line_data = []
+            # Collect all lines with their layout info
+            block_lines = []
             for line in block["lines"]:
-                # Merge spans per line for context-aware translation
                 spans = [s for s in line["spans"] if s["text"].strip()]
                 if not spans:
                     continue
 
                 merged_text = " ".join(s["text"].strip() for s in spans)
-                english_text = translator.translate_batch([merged_text])[0]
-
                 x0 = min(s["bbox"][0] for s in spans)
                 y0 = min(s["bbox"][1] for s in spans)
                 x1 = max(s["bbox"][2] for s in spans)
                 y1 = max(s["bbox"][3] for s in spans)
-                w, h = x1 - x0, y1 - y0
 
-                # Apply font signature mapping instead of brute-force shrink
-                max_span_size = max(s["size"] for s in spans)
-                mapped_size = mapper.map_font_size(max_span_size)
+                block_lines.append({
+                    "marathi": merged_text,
+                    "x0": x0, "y0": y0,
+                    "w": x1 - x0, "h": y1 - y0,
+                    "max_size": max(s["size"] for s in spans),
+                })
 
-                # Verify fit with fallback shrink if needed
+            if not block_lines:
+                continue
+
+            # Block-level translation for context
+            if len(block_lines) == 1:
+                english_texts = translator.translate_batch([block_lines[0]["marathi"]])
+            else:
+                # Merge all lines into one paragraph for full context
+                paragraph = " ".join(bl["marathi"] for bl in block_lines)
+                english_paragraph = translator.translate_batch([paragraph])[0]
+
+                # For short blocks (headers/titles), keep on one line
+                # to avoid awkward splits like "Government of" / "Maharashtra"
+                total_marathi_chars = sum(len(bl["marathi"]) for bl in block_lines)
+
+                if total_marathi_chars <= 30:
+                    # Short text fits on one line — put all on first, rest empty
+                    english_texts = [english_paragraph] + [""] * (len(block_lines) - 1)
+                else:
+                    # Split back proportionally by original character counts
+                    char_counts = [len(bl["marathi"]) for bl in block_lines]
+                    total_chars = sum(char_counts)
+                    english_words = english_paragraph.split()
+
+                    english_texts = []
+                    word_idx = 0
+                    for i, bl in enumerate(block_lines):
+                        if i == len(block_lines) - 1:
+                            # Last line gets all remaining words
+                            line_words = english_words[word_idx:]
+                        else:
+                            proportion = char_counts[i] / total_chars
+                            num_words = max(1, round(proportion * len(english_words)))
+                            line_words = english_words[word_idx:word_idx + num_words]
+                            word_idx += num_words
+
+                        english_texts.append(" ".join(line_words) if line_words else "")
+
+            # Compute font sizes per line
+            line_data = []
+            for bl, english_text in zip(block_lines, english_texts):
+                mapped_size = mapper.map_font_size(bl["max_size"])
                 optimized_size, fits = wrapper.calculate_optimal_font_size(
-                    english_text, w, mapped_size
+                    english_text, bl["w"], mapped_size
                 )
 
                 line_data.append({
                     "text": english_text,
-                    "x0": x0, "y0": y0, "w": w, "h": h,
+                    "x0": bl["x0"], "y0": bl["y0"],
+                    "w": bl["w"], "h": bl["h"],
                     "size": optimized_size, "fits": fits,
                 })
 

@@ -4,7 +4,7 @@ from IndicTransToolkit import IndicProcessor # Official toolkit
 
 class LocalTranslator:
     def __init__(self):
-        self.model_name = "ai4bharat/indictrans2-indic-en-dist-200M"
+        self.model_name = "ai4bharat/indictrans2-indic-en-1B"
         print("⏳ Loading IndicTrans2 model and Processor...")
         
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, trust_remote_code=True)
